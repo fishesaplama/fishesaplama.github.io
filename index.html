@@ -1148,17 +1148,16 @@ var HT = (function () {
 
   /* ---- Fişin GİRİŞ VERİLERİ'nden hesap (operatörün girdiği dakikalar) ----
      g: {plan, fiili, E, G, COpA, COp, COfA, COf, NTp, NTf} — süreler dakika, sonuçlar SAAT.
-     A+F = (E + CO Plan + NT Plan) / 60
-     B+G = (G − NT Fiili + CO Fiili + NT Fiili) / 60  — uygulamadaki mevcut formül olduğu gibi korundu
-     Kazanılan = Fiili × A+F ÷ Plan, Verimlilik = Kazanılan ÷ B+G, Kayıp = B+G − Kazanılan (eksi ise 0)
+     E-tablodaki (Aylık Rapor) formüllerin aynısı:
+     Üretim süresi: Plan = E/60, Gerçek = (G − NT Fiili)/60
+     İş süresi: A+F = (E + CO Plan + NT Plan)/60, B+G = Gerçek üretim + CO Fiili + NT Fiili = (G + CO Fiili)/60
+     Kazanılan = Fiili × A+F ÷ Plan, Performans = Kazanılan ÷ B+G, Kayıp = B+G − Kazanılan (eksi ise 0)
      Duruş vardiyası (Plan var, Fiili 0): Kayıp = (A+F − B+G, eksi ise 0) + adet çıkmadan harcanan üretim süresi;
-     verimlilikte o vardiyanın süresi A+F ile B+G'nin büyüğü. PPMH kişi sayısına bölünmez. */
+     verimlilikte o vardiyanın süresi A+F ile B+G'nin büyüğü. Adam Yapabilirlik = Fiili ÷ B+G (kişi sayısına bölünmez). */
   function girisHesap(g) {
     var plan = n(g.plan), fiili = n(g.fiili), E = n(g.E), G = n(g.G), COp = n(g.COp), COf = n(g.COf), NTp = n(g.NTp), NTf = n(g.NTf);
-    // Working Time = Production Time + Change Over + Necessary Time (Result formundaki satır):
-    // A+F = (E + CO Plan + NT Plan) / 60, B+G = (G + CO Fiili + NT Fiili) / 60. NT = fişteki Necessary Time, operatör girer.
-    var uretimP = E / 60, uretimF = G / 60;
-    var AF = (E + COp + NTp) / 60, BG = (G + COf + NTf) / 60;
+    var uretimP = E / 60, uretimF = (G - NTf) / 60;
+    var AF = (E + COp + NTp) / 60, BG = uretimF + COf / 60 + NTf / 60;
     var kaz = plan > 0 ? fiili * AF / plan : 0;
     var durus = plan > 0 && !(fiili > 0);
     var verSure = durus ? Math.max(AF, BG) : BG;
@@ -1311,9 +1310,34 @@ var HT = (function () {
   }
 
   /* ===================== EXCEL TABLOLARI ===================== */
+  /* Yukarı-yarım yuvarlama, ondalık güvenli: 5,925 → 5,93 (toFixed 5,92 verir). Ara adımlarda kullanılmaz, yalnız gösterimde. */
+  function yuvarla(v, k) {
+    v = Number(v); k = k || 0;
+    if (!isFinite(v)) return v;
+    var isaret = v < 0 ? -1 : 1, s = Math.abs(v).toPrecision(15);
+    if (s.indexOf('e') >= 0) return isaret * Math.round(Math.abs(v) * Math.pow(10, k)) / Math.pow(10, k);
+    return isaret * Number(Math.round(Number(s + 'e' + k)) + 'e-' + k);
+  }
+  // Aşağı kesme (e-tablodaki INT gibi), ondalık güvenli: 0,73 × 100 → 73 (72,99999 değil)
+  function kes(v, k) {
+    v = Number(v); k = k || 0;
+    if (!isFinite(v)) return v;
+    var isaret = v < 0 ? -1 : 1, s = Math.abs(v).toPrecision(15);
+    if (s.indexOf('e') >= 0) return isaret * Math.floor(Math.abs(v) * Math.pow(10, k)) / Math.pow(10, k);
+    return isaret * Number(Math.floor(Number(s + 'e' + k)) + 'e-' + k);
+  }
+  // Sabit basamaklı yazı (toFixed yerine): yuvarla + eksik sıfırları tamamla
+  function sabit(v, k) {
+    k = k || 0;
+    var x = yuvarla(v, k), s = String(Math.abs(x));
+    if (s.indexOf('e') >= 0) s = Math.abs(x).toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 });
+    var p = s.split('.'), o = (p[1] || '');
+    while (o.length < k) o += '0';
+    return (x < 0 ? '-' : '') + p[0] + (k > 0 ? '.' + o : '');
+  }
   function bicim(v, basamak, ondalik) {
     if (v === null || v === undefined || v === '' || !isFinite(v)) return '';
-    var s = basamak == null ? String(Math.round(v * 1e6) / 1e6) : Number(v).toFixed(basamak);
+    var s = basamak == null ? String(yuvarla(v, 6)) : sabit(v, basamak);
     if (basamak != null && basamak > 0) s = s.replace(/\.?0+$/, '');
     return ondalik === ',' ? s.replace('.', ',') : s;
   }
@@ -1506,7 +1530,7 @@ var HT = (function () {
     EKIPLER: EKIPLER, DURUS_TURLERI: DURUS_TURLERI, varsayilanAyar2: varsayilanAyar2,
     n: n, bol: bol, gunSayisi: gunSayisi, hatBul: hatBul, parcaBul: parcaBul, ctBul: ctBul, vardiyaPlan: vardiyaPlan,
     fisHesapla: fisHesapla, topla: topla, tekillestir: tekillestir, ayVerisi: ayVerisi, parcaToplam: parcaToplam,
-    bicim: bicim, excelResult: excelResult, excelSikDurus: excelSikDurus, excelTamir: excelTamir, excelScrap: excelScrap,
+    bicim: bicim, yuvarla: yuvarla, kes: kes, sabit: sabit, excelResult: excelResult, excelSikDurus: excelSikDurus, excelTamir: excelTamir, excelScrap: excelScrap,
     yillikResultAy: yillikResultAy, yillikSikDurus: yillikSikDurus, yillikTamir: yillikTamir, yillikScrap: yillikScrap,
     gunlukEkip: gunlukEkip, gunlukParca: gunlukParca, tsv: tsv,
     girisHesap: girisHesap, ekipAdi: ekipAdi, vardiyaSira: vardiyaSira, haftaBilgi: haftaBilgi, pazartesi: pazartesi, pazarMi: pazarMi, fisTarihi: fisTarihi,
@@ -1721,6 +1745,21 @@ var FORM = (function () {
       c.bosalt(x0, 82, w, 30); c.bosalt(x0, 112, w, 29);
       if (var_) { c.yaz(isoHafta(av.yil, av.ay, d) + ' .Hafta', x0, 82, w, 30, { boy: 11 }); c.yaz(String(d), x0, 112, w, 29, { boy: 11 }); }
     }
+    // Vardiya Rengi satırı: şablonda her gün sabit WHT/RED/BLUE basılı; gerçek haftalık sıra (her hafta bir basamak iner) ile yeniden yazılır.
+    // Stellantis (02533) takım bazlı: şablondaki satıra dokunulmaz.
+    if (o.rot && hat.kod !== '02533') {
+      var RZ = { 'Beyaz': ['#FFFFFF', 'WHT'], 'Kırmızı': ['#FF5B5B', 'RED'], 'Mavi': ['#71DAFF', 'BLUE'] };
+      for (var kr = 0; kr < slot; kr++) {
+        var dr = ilk + kr; if (dr > av.gunSay || pazarMi(av.yil, av.ay, dr)) continue;
+        var tr = av.yil + '-' + iki(av.ay) + '-' + iki(dr);
+        for (var vr = 1; vr <= 3; vr++) {
+          var rz = RZ[HT.vardiyaRengi(o.rot, tr, vr)]; if (!rz) continue;
+          var rx = xs[3 * kr + vr - 1], rw = xs[3 * kr + vr] - rx;
+          g.fillStyle = rz[0]; g.fillRect(rx + 0.5, 142.6, rw - 1, 40.2);
+          c.yaz(rz[1], rx, 142.6, rw, 40.2, { boy: 10, dik: true });
+        }
+      }
+    }
     var liste = yariListe(av, ilk, ilk + slot - 1);
     var kodlar = plansizKodlar(liste).sort(function (a, b) { return b.dk - a.dk; });
     var PS = R_Y.plansiz, satirKod = [];
@@ -1757,7 +1796,7 @@ var FORM = (function () {
         hucre(Y.isPlan, sy(r.H / 60, 2));
         hucre(Y.isAct, sy(r.I / 60, 2));
         hucre(Y.calisan, sy(r.calisan, r.calisan % 1 ? 1 : 0));
-        if (r.verGercek != null) hucre(Y.verAct, sy(r.verGercek * 100, 1), { boy: 9, kalin: true, renk: r.verGercek >= hv ? IYI : KOTU });
+        if (r.verGercek != null) hucre(Y.verAct, sy(HT.kes(r.verGercek * 100, 0), 0), { boy: 9, kalin: true, renk: r.verGercek >= hv ? IYI : KOTU });
         satirKod.forEach(function (l, s) {
           var dk = 0;
           (x.f.duruslar || []).forEach(function (q) { if (l.indexOf(q.kod) >= 0 && (q.tur === 'plansiz' || q.tur === 'bekleme' || !q.tur)) dk += HT.n(q.dk); });
@@ -1783,7 +1822,7 @@ var FORM = (function () {
       var t = HT.topla(l, hat, 0);
       if (t.verGercek == null) return;
       var xa = xs[3 * hf.k0], xb = xs[3 * hf.k1 + 3];
-      c.yaz(yz(t.verGercek, 1), xa, R_Y.haftalik[0], xb - xa, R_Y.haftalik[1] - R_Y.haftalik[0], { boy: 12, kalin: true, dik: false, renk: t.verGercek >= (HT.n(hat.hedefVer) || 0.94) ? IYI : KOTU });
+      c.yaz(sy(HT.kes(t.verGercek * 100, 0), 0) + '%', xa, R_Y.haftalik[0], xb - xa, R_Y.haftalik[1] - R_Y.haftalik[0], { boy: 12, kalin: true, dik: false, renk: t.verGercek >= (HT.n(hat.hedefVer) || 0.94) ? IYI : KOTU });
     });
   }
 
@@ -2149,8 +2188,10 @@ var FORM = (function () {
     return a;
   }
   function kopyaNesne(o) { return JSON.parse(JSON.stringify(o)); }
-  function yuzdeS(v, k) { return v == null || !isFinite(v) ? '—' : '%' + (v * 100).toFixed(k == null ? 1 : k).replace('.', ','); }
-  function sayiS(v, k) { return v == null || !isFinite(v) ? '—' : Number(v).toLocaleString('tr-TR', { minimumFractionDigits: k || 0, maximumFractionDigits: k || 0 }); }
+  function yuzdeS(v, k) { return v == null || !isFinite(v) ? '—' : '%' + HT.sabit(v * 100, k == null ? 1 : k).replace('.', ','); }
+  // Performans: e-tablodaki gibi tam yüzdeye aşağı kesilir (INT)
+  function perfS(v) { return v == null || !isFinite(v) ? '—' : '%' + HT.kes(v * 100, 0); }
+  function sayiS(v, k) { return v == null || !isFinite(v) ? '—' : HT.yuvarla(v, k || 0).toLocaleString('tr-TR', { minimumFractionDigits: k || 0, maximumFractionDigits: k || 0 }); }
   function tost(m) {
     var t = $('tost'); if (!t) { t = el('div', { id: 'tost', sinif: 'tost' }); document.body.appendChild(t); }
     t.textContent = m; t.classList.remove('gizli'); clearTimeout(tost._z); tost._z = setTimeout(function () { t.classList.add('gizli'); }, 2600);
@@ -2502,6 +2543,8 @@ var FORM = (function () {
   function fisRenk(hat, p) {
     // yönetici kaydı: renk kişiden değil, o tarih ve vardiyanın ekibinden
     if (hat && secim2 && yonKayit()) return HT.vardiyaRengi(A2.rotasyon, secim2.tarih, secim2.vardiya) || '';
+    // 3 vardiyalı hat: renk o haftanın vardiya sırasından (her hafta bir basamak iner); kişinin rengi yalnız yedek
+    if (hat && secim2 && ucVardiyali(hat)) return HT.vardiyaRengi(A2.rotasyon, secim2.tarih, secim2.vardiya) || kisiRenk(p, secim2.tarih);
     if (!hat || ucVardiyali(hat)) return kisiRenk(p, secim2 && secim2.tarih);
     return HT.vardiyaRengi(A2.rotasyon, secim2.tarih, secim2.vardiya) || '';
   }
@@ -2581,8 +2624,8 @@ var FORM = (function () {
     return el('div', { sinif: 'alan' }, [el('span', { metin: etiket }), dugme]);
   }
   function yenidenCizKoru() { var y = window.scrollY; fisCiz(); window.scrollTo(0, y); }
-  function sayiYaz(x) { x = Number(x); return isFinite(x) ? String(Math.round(x * 100) / 100) : '0'; }
-  function virgul(v, k) { return v == null || !isFinite(v) ? '—' : Number(v).toFixed(k == null ? 2 : k).replace('.', ','); }
+  function sayiYaz(x) { x = Number(x); return isFinite(x) ? String(HT.yuvarla(x, 2)) : '0'; }
+  function virgul(v, k) { return v == null || !isFinite(v) ? '—' : HT.sabit(v, k == null ? 2 : k).replace('.', ','); }
   function fiiliAdet(t) { var f = 0; Object.keys(t.s).forEach(function (no) { f += sayi(t.s[no].adet); }); return f; }
   function girisNesne(t) {
     var g = t.g || {}, o = { fiili: fiiliAdet(t) };
@@ -3236,7 +3279,10 @@ var FORM = (function () {
       el('b', { style: 'color:' + (EKIP_RENK[f.ekip] || '#111111'), metin: String(f.ekip || '').toLocaleUpperCase('tr') })]));
     var r = HT.fisHesapla(f, hat), gh = r.gh, hV = HT.n(hat.hedefVer) || 0.94, hT = HT.n(hat.hedefTamir) || 0.05;
     function s0(x) { return sayiS(x, 0); }
-    function s2(x) { return x == null || !isFinite(x) ? '—' : Number(x).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+    function s2(x) { return sayiS(x, 2); }
+    function y0(x) { return yuzdeS(x, 0); }
+    // Performans: e-tablodaki gibi tam yüzdeye aşağı kesilir (INT)
+    function pS(x) { return x == null || !isFinite(x) ? '—' : '%' + HT.kes(x * 100, 0); }
     function y1(x) { return yuzdeS(x, 1); }
     function renk(iyi) { return iyi == null ? '' : (iyi ? 'iyi' : 'kotu'); }
     function blok(no, baslik, ic) {
@@ -3277,8 +3323,8 @@ var FORM = (function () {
       ['Change Over', 'Jig Değişimi', [['Plan', [coA(gh.coPA), coS(gh.coP)]], ['Actual', [coA(gh.coFA), coS(gh.coF)]]]],
       ['Necessary Time', 'Kayıp Zaman', [['Plan', s2(gh.ntP)], ['Actual', s2(gh.ntF)]]],
       ['Working Time', 'İş Süresi', [['Plan', s2(gh.AF)], ['Actual', s2(gh.BG)]]],
-      ['Ratio of Production', 'Net Çalışma Oranı', [['Actual', y1(gh.ver), renk(gh.ver == null ? null : gh.ver >= hV)]]],
-      ['Tamir', '', [['Adet', s0(r.tamir)], ['Oran', y1(tamirOran), renk(tamirOran == null ? null : tamirOran <= hT)]]],
+      ['Ratio of Production', 'Net Çalışma Oranı', [['Actual', pS(gh.ver), renk(gh.ver == null ? null : gh.ver >= hV)]]],
+      ['Tamir', '', [['Adet', s0(r.tamir)], ['Oran', y0(tamirOran), renk(tamirOran == null ? null : tamirOran <= hT)]]],
       ['Çalışan adam sayısı', '', [['Actual', sayiS(f.calisan, f.calisan % 1 ? 1 : 0)]]]
     ].concat(gh.durus ? [
       // Duruş vardiyası (plan var, adet çıkmadı): Kayıp saat = max(0, A+F − B+G) + G/60
@@ -3290,16 +3336,16 @@ var FORM = (function () {
       ['Planlanan Süre', '', [['', s2(gh.AF), '', true]], true],
       ['Planlanan Ortalama Hat PPMH', '', [['', sayiS(gh.ppmhPlan, 1), '', true]], true],
       ['Çalışan Operatör Sayısı', '', [['', sayiS(f.calisan, f.calisan % 1 ? 1 : 0)]]],
-      ['Actual PPMH', '', [['', sayiS(gh.ppmhAct, 1)]]],
+      ['Actual PPMH', 'Adam Yapabilirlik', [['', s2(gh.ppmhAct)]]],
       ['Hedef Verimlilik', '', [['', yuzdeS(hV, 0), '', true]], true],
-      ['Actual Verimlilik', '', [['', y1(gh.ver), renk(gh.ver == null ? null : gh.ver >= hV)]]]
+      ['Actual Verimlilik', '', [['', pS(gh.ver), renk(gh.ver == null ? null : gh.ver >= hV)]]]
     ]));
     // A3'teki gibi alt alta: her parça için Tamir Adeti / Üretim Adeti / Oran; Parça No hücresi üç satırı kaplar
     var pt = el('table', { sinif: 'stablo tamir-dikey' }), tb = el('tbody');
     pt.appendChild(el('thead', null, [el('tr', null, ['Parça No', 'Durum', 'Değer'].map(function (x) { return el('th', { metin: x }); }))]));
     function parcaBlok(ad, tamir, adet, toplam) {
       var o = HT.bol(tamir, adet);
-      [['Tamir Adeti', s0(tamir), ''], ['Üretim Adeti', s0(adet), ''], ['Oran', o == null ? '–' : y1(o), renk(o == null ? null : o <= hT)]].forEach(function (x, i) {
+      [['Tamir Adeti', s0(tamir), ''], ['Üretim Adeti', s0(adet), ''], ['Oran', o == null ? '–' : y0(o), renk(o == null ? null : o <= hT)]].forEach(function (x, i) {
         var tr = el('tr', { sinif: (toplam ? 'toplam ' : '') + (i === 0 ? 'p-ilk' : '') + (i === 2 ? ' p-son' : '') });
         if (i === 0) tr.appendChild(el('td', { sinif: 'p-no', rowspan: '3', metin: ad }));
         tr.appendChild(el('td', { sinif: 'p-durum', metin: x[0] }));
@@ -3360,11 +3406,7 @@ var FORM = (function () {
      Sonuç ekranındaki şerit: kuyrukta değilse yeşil "kaydedildi", gönderiliyorsa sarı, son deneme başarısızsa kırmızı. */
   function gonder2(elle) {
     if (gonderiliyor2 || !kuyruk2.length) return;
-    if (!SUNUCU2) {
-      // merkezi tablo henüz doğrulanmadı: elle / yeni kayıtta önce sunucuya sorulur (o da gonder2'yi çağırır)
-      if (elle) { gonHata = false; seritGuncelle(); sunucuyaSor(); } else { gonHata = true; seritGuncelle(); }
-      return;
-    }
+    // Sunucu sürümüne bakılmadan her zaman POST edilir; yalnız {"ok":true} gelince kuyruktan çıkar, aksi halde kuyrukta kalır
     gonderiliyor2 = true; gonHata = false; seritGuncelle();
     var k = kuyruk2[0];
     function bitti(ok) {
@@ -3379,7 +3421,7 @@ var FORM = (function () {
     }
     istek(ADRES, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(k) })
       .then(function (r) { return r.json(); })
-      .then(function (j) { bitti(!!(j && j.ok)); })
+      .then(function (j) { bitti(!!(j && j.ok === true)); })
       .catch(function () { bitti(false); });
   }
   // fetch yoksa ya da hemen hata atarsa da gönderim "başarısız" sayılır (asla sessizce "kaydedildi" denmez)
@@ -3559,7 +3601,7 @@ var FORM = (function () {
       var o = hatAyOzet(h), ver = o.t ? o.t.verGercek : null, hv = HT.n(h.hedefVer) || 0.94;
       liste.appendChild(el('button', { type: 'button', sinif: 'yon-hat' + (h.kod === ySec.hatKod ? ' aktif' : ''), onclick: function () { ySec.hatKod = h.kod; yonCiz(); } }, [
         el('div', { sinif: 'yh-ad' }, [el('b', { metin: h.ad }), el('span', { metin: h.kod + ' · ' + (o.t ? o.t.fis + ' fiş' : 'fiş yok') })]),
-        el('b', { sinif: 'yh-ver' + (ver == null ? '' : ver >= hv ? ' iyi' : ' kotu'), metin: ver == null ? '—' : yuzdeS(ver) })
+        el('b', { sinif: 'yh-ver' + (ver == null ? '' : ver >= hv ? ' iyi' : ' kotu'), metin: ver == null ? '—' : perfS(ver) })
       ]));
     });
     v.appendChild(liste);
@@ -3611,9 +3653,9 @@ var FORM = (function () {
         ['', 'Actual', function (r) { return r.gh ? s2(r.gh.ntF) : (r.veriEksik ? '' : s2(r.E / 60)); }],
         ['Working Time', 'Plan', function (r) { return s2(r.H / 60); }],
         ['', 'Actual', function (r) { return s2(r.I / 60); }],
-        ['Ratio of Production', 'Actual', function (r) { return r.verGercek == null ? '' : yuzdeS(r.verGercek); }, function (r) { return r.verGercek == null ? '' : r.verGercek >= hv ? 'iyi' : 'kotu'; }],
+        ['Ratio of Production', 'Actual', function (r) { return r.verGercek == null ? '' : perfS(r.verGercek); }, function (r) { return r.verGercek == null ? '' : r.verGercek >= hv ? 'iyi' : 'kotu'; }],
         ['Tamir', 'Adet', function (r) { return s0(r.tamir); }],
-        ['', 'Oran', function (r) { var o = HT.bol(r.tamir, r.adet); return o == null ? '' : yuzdeS(o); }, function (r) { var o = HT.bol(r.tamir, r.adet); return o == null ? '' : o <= (HT.n(hat.hedefTamir) || 0.05) ? 'iyi' : 'kotu'; }],
+        ['', 'Oran', function (r) { var o = HT.bol(r.tamir, r.adet); return o == null ? '' : yuzdeS(o, 0); }, function (r) { var o = HT.bol(r.tamir, r.adet); return o == null ? '' : o <= (HT.n(hat.hedefTamir) || 0.05) ? 'iyi' : 'kotu'; }],
         ['Çalışma Gün Sayısı', '', null, null, 'gun'],
         ['Çalışan adam sayısı', '', function (r) { return sayiS(r.calisan, r.calisan % 1 ? 1 : 0); }]
       ];
@@ -3799,7 +3841,7 @@ var FORM = (function () {
     var bekle = el('div', { sinif: 'ipucu', metin: 'Form hazırlanıyor…' });
     kap.appendChild(bekle);
     kap.appendChild(el('div', { sinif: 'form-kap' + (fTam ? ' tam' : '') }, [tuval]));
-    FORM.ciz(tuval, { tip: fTip, hat: hat, av: av, aylar: aylar, yarim: yari, vardiyaDk: vardiyaDk(1) })
+    FORM.ciz(tuval, { tip: fTip, hat: hat, av: av, aylar: aylar, yarim: yari, vardiyaDk: vardiyaDk(1), rot: A2.rotasyon })
       .then(function () { bekle.textContent = 'Veriler fişlerden otomatik yazıldı. ' + (fTam ? 'Kaydırarak gezebilirsin.' : 'Ayrıntı için "Tam boy".'); yazB.disabled = false; })
       .catch(function (e) { bekle.className = 'uyari-kutu'; bekle.textContent = 'Form çizilemedi: ' + ((e && e.message) || e); });
   }
@@ -3881,7 +3923,7 @@ var FORM = (function () {
       bilgi.textContent = bos ? 'Bu dönem için fiş yok, form boş görünür.' : 'Sadece bakmak içindir. İki parmakla büyütüp kaydırabilirsin.';
       var yeni = el('canvas', { sinif: 'grafik-tuval', 'aria-label': FORM.TIPLER[d.tip] });
       var imza = d.tip + d.yil + d.ay + d.yari;
-      FORM.ciz(yeni, { tip: d.tip, hat: hat, av: av, aylar: aylar, yarim: d.yari, vardiyaDk: vardiyaDk(1) }).then(function () {
+      FORM.ciz(yeni, { tip: d.tip, hat: hat, av: av, aylar: aylar, yarim: d.yari, vardiyaDk: vardiyaDk(1), rot: A2.rotasyon }).then(function () {
         if (imza !== d.tip + d.yil + d.ay + d.yari || !perde.isConnected) return;
         W = yeni.width; H = yeni.height;
         olcu.innerHTML = ''; olcu.appendChild(yeni); tuval = yeni;
@@ -3928,7 +3970,7 @@ var FORM = (function () {
     function giris(nesne, alan, etiket, tip, yer) {
       var g = el('input', { sinif: 'f-giris', type: 'text', inputmode: tip === 'sayi' ? 'decimal' : 'text', autocomplete: 'off', placeholder: yer || '' });
       var deger = nesne[alan];
-      g.value = deger == null ? '' : (tip === 'yuzde' ? String(Math.round(deger * 1000) / 10).replace('.', ',') : String(deger).replace('.', tip === 'sayi' ? ',' : '.'));
+      g.value = deger == null ? '' : (tip === 'yuzde' ? String(HT.yuvarla(deger * 100, 1)).replace('.', ',') : String(deger).replace('.', tip === 'sayi' ? ',' : '.'));
       if (tip === 'yuzde') g.setAttribute('inputmode', 'decimal');
       g.addEventListener('input', function () {
         var s = g.value.trim();
