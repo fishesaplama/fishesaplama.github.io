@@ -1153,8 +1153,10 @@ var HT = (function () {
      İş süresi: A+F = (E + CO Plan + NT Plan)/60, B+G = Gerçek üretim + CO Fiili + NT Fiili = (G + CO Fiili)/60
      Kazanılan = Fiili × A+F ÷ Plan, Performans = Kazanılan ÷ B+G, Kayıp = B+G − Kazanılan (eksi ise 0)
      Duruş vardiyası (Plan var, Fiili 0): Kayıp = (A+F − B+G, eksi ise 0) + adet çıkmadan harcanan üretim süresi;
-     verimlilikte o vardiyanın süresi A+F ile B+G'nin büyüğü. Adam Yapabilirlik = Fiili ÷ B+G (kişi sayısına bölünmez). */
-  function girisHesap(g) {
+     verimlilikte o vardiyanın süresi A+F ile B+G'nin büyüğü.
+     Adam Yapabilirlik = Fiili ÷ B+G ÷ çalışan kişi sayısı (kişi girilmemişse 1 sayılır). */
+  function kisiSay(k) { k = n(k); return k > 0 ? k : 1; }
+  function girisHesap(g, kisi) {
     var plan = n(g.plan), fiili = n(g.fiili), E = n(g.E), G = n(g.G), COp = n(g.COp), COf = n(g.COf), NTp = n(g.NTp), NTf = n(g.NTf);
     var uretimP = E / 60, uretimF = (G - NTf) / 60;
     var AF = (E + COp + NTp) / 60, BG = uretimF + COf / 60 + NTf / 60;
@@ -1166,7 +1168,7 @@ var HT = (function () {
       plan: plan, fiili: fiili, uretimP: uretimP, uretimF: uretimF, coP: COp / 60, coF: COf / 60, coPA: n(g.COpA), coFA: n(g.COfA),
       ntP: NTp / 60, ntF: NTf / 60, AF: AF, BG: BG, kaz: kaz, verSure: verSure, durus: durus,
       ver: durus ? (verSure > 0 ? 0 : null) : bol(kaz, BG), kayip: kayip,
-      ppmhPlan: bol(plan, AF), ppmhAct: bol(fiili, BG)
+      ppmhPlan: bol(plan, AF), ppmhAct: bol(fiili, BG * kisiSay(kisi))
     };
   }
 
@@ -1208,9 +1210,9 @@ var HT = (function () {
     });
     // Eski fişler (giriş verisi yok): verimlilik CT ile (E ÷ I)
     r.kaz = r.E; r.verSure = r.I; r.kayip = Math.max(0, r.I - r.E);
-    r.ppmh = bol(r.adet, r.I / 60);
+    r.ppmh = bol(r.adet, kisiSay(r.calisan) * r.I / 60);
     if (f.giris) {
-      var gh = girisHesap(f.giris);
+      var gh = girisHesap(f.giris, f.calisan);
       r.gh = gh;
       r.planAdet = gh.plan;
       r.planSaat = gh.uretimP;
@@ -1235,7 +1237,7 @@ var HT = (function () {
   function topla(liste, hat, vardiyaDk) {
     var t = {
       fis: 0, adet: 0, hurda: 0, tamir: 0, G: 0, E: 0, A: 0, B: 0, F: 0, H: 0, I: 0, sik: 0, planAdet: 0, kaz: 0, verSure: 0, kayip: 0, maliyet: 0, fiyatEksik: false,
-      adamSaatG: 0, adamSaatI: 0, kayipAS: 0, hedefKayipAS: 0, vardiyaDk: 0, veriEksik: false, gunler: {},
+      adamSaatG: 0, adamSaatI: 0, kisiSaat: 0, kayipAS: 0, hedefKayipAS: 0, vardiyaDk: 0, veriEksik: false, gunler: {},
       dur: { plansiz: 0, bekleme: 0, planli: 0, deneme: 0 }, planAdamSaat: 0
     };
     var hedef = hat ? n(hat.hedefVer) : 0;
@@ -1247,6 +1249,7 @@ var HT = (function () {
       for (var d in r.dur) t.dur[d] += r.dur[d];
       t.adamSaatG += r.calisan * r.G / 60;
       t.adamSaatI += r.calisan * r.I / 60;
+      t.kisiSaat += kisiSay(r.calisan) * r.I / 60;
       t.planAdamSaat += r.calisan * r.planSaat;
       t.kayipAS += r.calisan * (r.I - r.E) / 60;
       t.hedefKayipAS += r.calisan * r.I / 60 * (1 - hedef);
@@ -1257,7 +1260,8 @@ var HT = (function () {
     // Yüzdelerin ortalaması alınmaz: kazanılan saatler ve süreler ayrı ayrı toplanıp bölünür
     t.verPlan = t.veriEksik ? null : bol(t.E, t.H);
     t.verGercek = t.veriEksik ? null : bol(t.kaz, t.verSure);
-    t.ppmh = bol(t.adet, t.I / 60);
+    // Adam Yapabilirlik: önce topla sonra böl — Σ fiili ÷ Σ (kişi × iş süresi)
+    t.ppmh = bol(t.adet, t.kisiSaat);
     t.tamirOran = bol(t.tamir, t.adet);
     t.sikOran = bol(t.sik, t.adet);
     return t;
@@ -3336,7 +3340,7 @@ var FORM = (function () {
       ['Planlanan Süre', '', [['', s2(gh.AF), '', true]], true],
       ['Planlanan Ortalama Hat PPMH', '', [['', sayiS(gh.ppmhPlan, 1), '', true]], true],
       ['Çalışan Operatör Sayısı', '', [['', sayiS(f.calisan, f.calisan % 1 ? 1 : 0)]]],
-      ['Actual PPMH', 'Adam Yapabilirlik', [['', s2(gh.ppmhAct)]]],
+      ['Actual PPMH', 'Adam Yapabilirlik', [['', s2(r.ppmh)]]],
       ['Hedef Verimlilik', '', [['', yuzdeS(hV, 0), '', true]], true],
       ['Actual Verimlilik', '', [['', pS(gh.ver), renk(gh.ver == null ? null : gh.ver >= hV)]]]
     ]));
