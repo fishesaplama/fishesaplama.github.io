@@ -3016,13 +3016,18 @@ var FORM = (function () {
     while (y * 12 + m <= a.bit.getFullYear() * 12 + a.bit.getMonth() + 1) { l.push([y, m]); if (++m > 12) { m = 1; y++; } }
     return l;
   }
-  function eksikHesap(hat, a) {
-    var m = {}, simdi = new Date(), r = { beklenen: 0, girilen: 0, eksik: [] };
+  // Ortak kural (Eksik vardiyalar ve vardiya sonu bildirimi): Pazar yok, yoksa hattın açık vardiyaları
+  function beklenenVardiyalar(hat, t) { return strTarih(t).getDay() === 0 ? [] : acikVardiyalar(hat, t); }
+  function girilenVardiyalar(hat, a) {
+    var m = {};
     donemAylari(a).forEach(function (x) { ayFisleri(hat.kod, x[0], x[1]).forEach(function (f) { if (f.vardiya !== 'uyari') m[f.tarih + '|' + f.vardiya] = 1; }); });
+    return m;
+  }
+  function eksikHesap(hat, a) {
+    var m = girilenVardiyalar(hat, a), simdi = new Date(), r = { beklenen: 0, girilen: 0, eksik: [] };
     for (var d = a.bas; d <= a.bit; d = gunEkle(d, 1)) {
-      if (d.getDay() === 0) continue;
       var t = tarihStr(d);
-      acikVardiyalar(hat, t).forEach(function (v) {
+      beklenenVardiyalar(hat, t).forEach(function (v) {
         if (!vardiyaGecti(t, v, simdi)) return;
         r.beklenen++;
         if (m[t + '|' + v]) r.girilen++; else r.eksik.push({ tarih: t, vardiya: v, renk: HT.vardiyaRengi(A2.rotasyon, t, v) || '' });
@@ -3139,6 +3144,31 @@ var FORM = (function () {
     pencereAc([eksikBolum(opHatlar(), false, function () { if (!$('perde').classList.contains('gizli') && $('pencere').querySelector('.eksik-kap')) opEksikAc(); }),
       el('div', { sinif: 'pen-btn' }, [el('button', { sinif: 'btn btn-temizle', type: 'button', metin: 'Kapat', onclick: pencereKapat })])]);
   }
+  /* Vardiya sonu bildirimi (yalnız Android): 06:50 / 14:50 / 22:50'de telefon kendi bakar. Buradan, önümüzdeki
+     günlerde beklenen ama girilmemiş vardiyalar (Eksik vardiyalar kuralı, bu cihazın hattı) telefona bırakılır. */
+  var BILDIRIM_GUN = 35;
+  function bildirimEsitle() {
+    if (!window.Bildirim || !window.Bildirim.esitle) return;
+    try {
+      var bugun = new Date(), a = { bas: gunEkle(bugun, 0), bit: gunEkle(bugun, BILDIRIM_GUN) }, l = [];
+      (kisi && kisiBilgi() ? opHatlar() : []).forEach(function (h) {
+        var m = girilenVardiyalar(h, a), ad = String(h.kisa || h.ad || h.kod).toUpperCase();
+        for (var d = a.bas; d <= a.bit; d = gunEkle(d, 1)) {
+          var t = tarihStr(d);
+          beklenenVardiyalar(h, t).forEach(function (v) { if (!m[t + '|' + v]) l.push({ hat: h.kod, ad: ad, tarih: t, vardiya: String(v) }); });
+        }
+      });
+      window.Bildirim.esitle(JSON.stringify({ liste: l }));
+    } catch (e) { }
+  }
+  window.bildirimEsitle = bildirimEsitle;
+  // Bildirime dokununca: o hat, tarih ve vardiyanın fiş giriş ekranı
+  window.bildirimAc = function (kod, tarih, v) {
+    var h = HT.hatBul(A2, kod);
+    if (!h || !kisi || !kisiBilgi()) return;
+    if (tusAcik) tusKapat();
+    eksikFisGir(h, [{ tarih: tarih, vardiya: String(v) }]);
+  };
   function opHatlar() { var hl = kendiHatlar(); if (!hl.length) { var bh = benimHatim(); if (bh) hl = [bh]; } return hl; }
   function eksikSerit(n, ac) { return n ? el('button', { type: 'button', sinif: 'eks-serit', onclick: ac }, [el('span', { metin: n + ' vardiya girilmemiş' }), el('b', { metin: '›' })]) : null; }
   function kuyrukBilgi(v) {
@@ -3200,7 +3230,7 @@ var FORM = (function () {
   // Kayıt tek işlemdir: telefona yazmanın bir adımı hata verirse önceki hâline döner, hiçbir şey yazılmaz
   function hepsiniYaz(liste) {
     var eski = liste.map(function (x) { try { return localStorage.getItem('ft_' + x[0]); } catch (e) { return null; } });
-    try { liste.forEach(function (x) { localStorage.setItem('ft_' + x[0], JSON.stringify(x[1])); }); return true; }
+    try { liste.forEach(function (x) { localStorage.setItem('ft_' + x[0], JSON.stringify(x[1])); }); setTimeout(bildirimEsitle, 0); return true; }
     catch (e) {
       liste.forEach(function (x, i) { try { if (eski[i] == null) localStorage.removeItem('ft_' + x[0]); else localStorage.setItem('ft_' + x[0], eski[i]); } catch (e2) { } });
       return false;
@@ -4176,12 +4206,13 @@ var FORM = (function () {
   gorunumAc('hesap');
   window.addEventListener('online', function () { gonder2(); sunucuyaSor(); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { sunucuyaSor(); if (gorunum === 'hesap' && (!taslakDolu() || taslak.kayitli) && secim2 && !secim2.elle) { secim2 = null; yenidenCizKoru(); } } });
-  setInterval(function () { gonder2(); if (gorunum === 'hesap' && (!taslakDolu() || taslak.kayitli) && secim2 && !secim2.elle && !secim2.vSec && !$('tusPerde') && $('perde').classList.contains('gizli')) { var o = otoSecim(HT.hatBul(A2, secim2.hatKod)); if (o.tarih !== secim2.tarih || o.vardiya !== secim2.vardiya) { secim2 = null; yenidenCizKoru(); } } }, 60000);
+  setInterval(function () { gonder2(); bildirimEsitle(); if (gorunum === 'hesap' && (!taslakDolu() || taslak.kayitli) && secim2 && !secim2.elle && !secim2.vSec && !$('tusPerde') && $('perde').classList.contains('gizli')) { var o = otoSecim(HT.hatBul(A2, secim2.hatKod)); if (o.tarih !== secim2.tarih || o.vardiya !== secim2.vardiya) { secim2 = null; yenidenCizKoru(); } } }, 60000);
   sunucuyaSor();
   // pencere kapanınca fiş ekranını yenile
   var eskiPK = pencereKapat;
   window.pencereKapat = pencereKapat = function () { eskiPK(); if (gorunum === 'hesap' && !$('tusPerde')) { if (!taslakDolu() && secim2 && !secim2.elle && !secim2.vSec) secim2 = null; yenidenCizKoru(); } };
   if (!kisi || !kisiBilgi()) kisiSecEkrani(false);
+  bildirimEsitle();
 })();
 
 
