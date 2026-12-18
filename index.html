@@ -669,6 +669,19 @@ body.tus-acik #pencere{margin-bottom:300px}
 .yon-hatirla{display:flex;align-items:center;gap:10px;margin:14px 0 4px;font-size:15px;min-height:44px}
 .yon-hatirla input{width:22px;height:22px;margin:0}
 .yon-cikis{margin-top:12px}
+/* "üretim yapılmadı" kilidi ve yönetici gün bölümü */
+.kilit-kutu{background:#FDECEA;border:1px solid #F1B8B2;color:#9B1C12;border-radius:10px;padding:10px 12px;font-size:15px;margin-top:10px;display:flex;flex-direction:column;gap:8px}
+.kilit-kutu .btn{min-height:44px;font-size:14px}
+.kilitli .sayi-alan:disabled,.kilitli .fis-dugmeler button:disabled,.kilitli .btn-sil:disabled{opacity:.4}
+.gun-kap{display:flex;flex-direction:column;gap:8px}
+.gun-kap input.tarih{width:100%;box-sizing:border-box;min-height:44px;font-size:16px;border:1px solid var(--kenar);border-radius:10px;padding:0 10px}
+.gun-liste{display:flex;flex-direction:column;gap:6px}
+.gun-satir{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;padding:6px 12px;border:1px solid var(--kenar);border-radius:10px;background:#fff;font-size:14px;text-align:left}
+.gun-satir.secili{border:2px solid var(--lac);background:#EEF3FB}
+.gun-satir.bos span{color:#8A919C}
+.gun-dugmeler{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.gun-dugmeler .btn{min-height:44px;font-size:13px;padding:6px}
+.gun-dugmeler .btn:disabled{opacity:.4}
 
 </style>
 </head>
@@ -2148,7 +2161,7 @@ var FORM = (function () {
   var gorunum = 'hesap';
   var yonetici = false;
   var gonderiliyor2 = false, gonHata = false, seritEl = null, uySeritEl = null;
-  var kaydediliyor = false;
+  var kaydediliyor = false, girisKilit = false;
   var sonSonuc = null;
   var alanlar = {}, alanSirasi = [], canliHesap = null;
   var ySekme = 'ana', ySec = null, tamirDetay = null, aktarMod = 'aylik', aktarRapor = 'result';
@@ -2623,6 +2636,7 @@ var FORM = (function () {
       for (var j = i + 1; j < alanSirasi.length; j++) { var s = alanlar[alanSirasi[j]]; if (s) { tusAc(s); return; } }
     };
     alan.sinir = SINIR[String(anahtar).split(':')[0] + ':'] || SINIR[anahtar] || null;
+    if (girisKilit) { dugme.disabled = true; return el('div', { sinif: 'alan' }, [el('span', { metin: etiket }), dugme]); }
     alanlar[anahtar] = alan; alanSirasi.push(anahtar);
     dugme.addEventListener('click', function () { tusAc(alanlar[anahtar]); });
     return el('div', { sinif: 'alan' }, [el('span', { metin: etiket }), dugme]);
@@ -2650,7 +2664,7 @@ var FORM = (function () {
   function fisCizIc() {
     var v = $('v-fis'); if (!v) return;
     secim2Yenile(false);
-    alanlar = {}; alanSirasi = [];
+    alanlar = {}; alanSirasi = []; girisKilit = false;
     v.innerHTML = '';
     var p = kisiBilgi(), hat = HT.hatBul(A2, secim2.hatKod), t = taslakAl();
     var renk = fisRenk(hat, p), fsYazi = null;
@@ -2664,7 +2678,7 @@ var FORM = (function () {
     bekSeritEl = bekSeritYap(); v.appendChild(bekSeritEl);
     // Kendi hattında girilmemiş vardiya (bugün ve dün) varsa şerit; basınca eksik listesi günlük sekmede
     if (p) {
-      var ohl = opHatlar(), en = eksikSayisi(ohl), es = eksikSerit(en, function () { opEksikAc('gunluk'); });
+      var ohl = opHatlar(), en = eksikSayisi(ohl), es = eksikSerit(en, function () { yonCekilen = {}; opEksikAc('gunluk'); });
       if (es) v.appendChild(es);
       eksikCek(ohl, donemAralik('gunluk', tarihStr(new Date())), function () { if (gorunum === 'hesap' && !tusAcik && $('perde').classList.contains('gizli')) yenidenCizKoru(); });
     }
@@ -2683,6 +2697,10 @@ var FORM = (function () {
     ]));
     if (!p && !yonKayit()) { v.appendChild(el('button', { sinif: 'btn-buyuk', type: 'button', metin: 'Adımı seç', onclick: function () { kisiSecEkrani(false); } })); return; }
     if (!hat) { v.appendChild(el('div', { sinif: 'uyari-kutu', metin: 'Hattın (' + (p && p.hat || '?') + ') tanımlı değil.' })); return; }
+    // "Üretim yapılmadı" işaretli vardiya kilitli: kutular açılmaz, kaydetme çalışmaz (geçmiş günler ve yönetici girişi dahil)
+    var isaret = vardiyaKaydi(hat.kod, secim2.tarih, secim2.vardiya);
+    girisKilit = !!(isaret && isaret.uretimYok);
+    tazeCek(hat.kod, secim2.tarih, function () { if (gorunum === 'hesap' && !tusAcik && $('perde').classList.contains('gizli')) yenidenCizKoru(); });
     // Kontrol hataları (HESAPLA VE KAYDET'e basıldıktan sonra): üstte kırmızı kutu
     if (t.hataGoster) {
       var kh = kontrol(hat, t); t.hataAlan = kh.alan;
@@ -2693,7 +2711,12 @@ var FORM = (function () {
     if (baskaHatMi(hat) && !yonKayit()) v.appendChild(el('div', { sinif: 'baska-hat', metin: 'Başka hat: ' + hat.ad }));
     // "üretim yapılmadı" kaydı da sonuç ekranıyla aynı kural: cevap gelmeden "kaydedildi" yazmaz
     uySeritEl = null;
-    if (t.kayitli && t.uretimYok) { uySeritEl = kayitSerit({ kimlik: t.fisKimlik }, '✓ Bu vardiya "üretim yapılmadı" olarak kaydedildi'); v.appendChild(uySeritEl); }
+    if (t.kayitli && t.uretimYok && girisKilit) { uySeritEl = kayitSerit({ kimlik: t.fisKimlik }, '✓ Bu vardiya "üretim yapılmadı" olarak kaydedildi'); v.appendChild(uySeritEl); }
+    if (girisKilit) {
+      var yonK = yonKayit();
+      v.appendChild(el('div', { sinif: 'kilit-kutu' }, [el('b', { metin: KILIT_M }),
+        isaretKaldirabilir(isaret, yonK) ? el('button', { type: 'button', sinif: 'btn btn-temizle', metin: 'İşareti kaldır', onclick: function () { if (kayitSil(hat, isaret, yonK)) fisCiz(); } }) : null]));
+    }
 
     function degisti() { taslakYaz(); if (t.hataGoster) t.hataAlan = kontrol(hat, t).alan; yenidenCizKoru(); }
 
@@ -2769,11 +2792,14 @@ var FORM = (function () {
     }
 
     // D) Düğmeler: DURUŞ AÇ ve ÜRETİM YAPILMADI yan yana, altında tam genişlik HESAPLA VE KAYDET
-    v.appendChild(el('div', { sinif: 'fis-dugmeler' }, [
+    var fd = el('div', { sinif: 'fis-dugmeler' }, [
       el('button', { sinif: 'btn-durus-ac' + (t.hataAlan && t.hataAlan.durus ? ' hata' : ''), type: 'button', metin: '⏸ DURUŞ AÇ', onclick: durusPenceresi }),
       el('button', { sinif: 'btn-uretim-yok', type: 'button', metin: 'ÜRETİM YAPILMADI', onclick: uretimYokBas }),
       el('button', { sinif: 'btn-kaydet', type: 'button', metin: 'HESAPLA VE KAYDET', onclick: hesaplaKaydet })
-    ]));
+    ]);
+    if (girisKilit) { v.classList.add('kilitli'); Array.prototype.forEach.call(v.querySelectorAll('.btn-sil'), function (b) { b.disabled = true; }); Array.prototype.forEach.call(fd.children, function (b) { b.disabled = true; }); }
+    else v.classList.remove('kilitli');
+    v.appendChild(fd);
     kuyrukBilgi(v);
   }
 
@@ -3106,19 +3132,15 @@ var FORM = (function () {
       el('div', { sinif: 'pen-btn' }, [
         el('button', { sinif: 'btn btn-temizle', type: 'button', metin: 'Vazgeç', onclick: geri }),
         el('button', { sinif: 'btn btn-hesapla', type: 'button', metin: 'Evet, kaydet', onclick: function () {
-          var z = new Date().toISOString(), kim = yon ? 'Yönetici' : kisi, s = sebep.value.trim(), yeni = [];
+          var kim = yon ? 'Yönetici' : kisi, s = sebep.value.trim(), yeni = [];
+          // fişi olan vardiya işaretlenmez (önce fiş silinir)
+          if (secilen.some(function (x) { var f = vardiyaKaydi(hat.kod, x.tarih, x.vardiya); return f && !f.uretimYok; })) { sor(FIS_VAR_M, '', [{ metin: 'Tamam', ana: true }]); return; }
           secilen.forEach(function (x) {
-            if (ayniFisVar(hat.kod + '|' + x.tarih + '|' + x.vardiya)) return;
-            yeni.push({ kimlik: kimlikUret(), tarih: x.tarih, vardiya: String(x.vardiya), hatKod: hat.kod, hat: hat.ad, ekip: x.renk || '', ad: kim, takim: '',
-              calisan: 0, sikDurus: 0, dandoriPlan: 0, dandoriGercek: 0, planliDk: 0, denemeDk: 0, satirlar: [], duruslar: [],
-              planAdet: 0, planSaat: 0, giris: null, uretimYok: true, girisZamani: z, durum: 'Normal', islem: 'yeni', surum: SURUM,
-              giren: kim, isaretleyen: kim, isaretlemeZamani: z, toplu: true, sebep: s });
+            if (vardiyaKaydi(hat.kod, x.tarih, x.vardiya)) return;
+            yeni.push(uyKaydi(hat, x.tarih, x.vardiya, kim, yon, s, true));
           });
-          var benimY = benim.concat(yeni).slice(-400), kuyrukY = kuyruk2.concat(yeni.map(function (f) { return { anahtar: ANAHTAR, islem: 'fis2', fis: f }; }));
-          if (!hepsiniYaz([['benim', benimY], ['kuyruk2', kuyrukY]])) { sor('Kaydedilemedi', 'Telefona yazılamadı, hiçbir şey kaydedilmedi.', [{ metin: 'Tamam', ana: true }]); return; }
-          benim = benimY; kuyruk2 = kuyrukY;
+          if (!kayitlarYaz(yeni)) return;
           secilen.forEach(function (x) { delete EKS.sec[hat.kod + '|' + x.tarih + '|' + x.vardiya]; });
-          gonHata = false; gonder2(true);
           tost(yeni.length + ' vardiya "üretim yapılmadı" kaydedildi');
           geri(); sonra();
         } })])]);
@@ -3173,15 +3195,17 @@ var FORM = (function () {
   function eksikSerit(n, ac) { return n ? el('button', { type: 'button', sinif: 'eks-serit', onclick: ac }, [el('span', { metin: n + ' vardiya girilmemiş' }), el('b', { metin: '›' })]) : null; }
   function kuyrukBilgi(v) {
     var b = el('div', { sinif: 'kuyruk-bilgi' });
-    b.appendChild(el('button', { type: 'button', sinif: 'eks-ac', metin: 'Eksik vardiyalar', onclick: function () { opEksikAc(); } }));
+    b.appendChild(el('button', { type: 'button', sinif: 'eks-ac', metin: 'Eksik vardiyalar', onclick: function () { yonCekilen = {}; opEksikAc(); } }));
     if (kuyruk2.length) b.appendChild(el('div', { style: 'color:#9A5B00', metin: 'Gönderilmeyi bekleyen fiş: ' + kuyruk2.length }));
     b.appendChild(el('div', { style: 'margin-top:4px;color:#5A6270', metin: 'Sürüm ' + SURUM }));
     v.appendChild(b);
   }
 
   /* ---------------- kaydetme ---------------- */
-  function ayniFisVar(anahtar) { return benim.concat(kuyruk2.map(function (q) { return q.fis; })).some(function (f) { return f.hatKod + '|' + f.tarih + '|' + f.vardiya === anahtar; }); }
+  function ayniFisVar(anahtar) { return silmeAyikla(benim.concat(kuyruk2.map(function (q) { return q.fis; }))).some(function (f) { return f.hatKod + '|' + f.tarih + '|' + f.vardiya === anahtar; }); }
+  function kilitliMi() { var f = vardiyaKaydi(secim2.hatKod, secim2.tarih, secim2.vardiya); return !!(f && f.uretimYok); }
   function hesaplaKaydet() {
+    if (kilitliMi()) { sor(KILIT_M, '', [{ metin: 'Tamam', ana: true }]); return; }
     var hat = HT.hatBul(A2, secim2.hatKod), t = taslakAl();
     var k = kontrol(hat, t);
     if (k.liste.length) {
@@ -3222,6 +3246,9 @@ var FORM = (function () {
     var hat = HT.hatBul(A2, secim2.hatKod);
     var vk = vardiyaKontrol(hat);
     if (vk) { if (vk.kapali) kapaliUyari(hat); sor('Kaydedilmedi', vk.m, [{ metin: 'Tamam', ana: true }]); return; }
+    // Fişi olan vardiya işaretlenemez (önce yönetici fişi siler); zaten işaretliyse yeniden işaretlenmez
+    var mevcut = vardiyaKaydi(hat.kod, secim2.tarih, secim2.vardiya);
+    if (mevcut) { sor(mevcut.uretimYok ? KILIT_M : FIS_VAR_M, '', [{ metin: 'Tamam', ana: true }]); return; }
     baskaHatOnay(hat, function () {
       sor('Bu vardiya hiç üretim yapılmadı. Onaylıyor musun?', hat.ad + ' · ' + tarihYazi(secim2.tarih, secim2.vardiya), [
         { metin: 'Evet, üretim yapılmadı', ana: true, is: function () { kaydet(ayniFisVar(fisAnahtar()) ? 'duzelt' : 'yeni', true); } }, { metin: 'Vazgeç' }]);
@@ -3238,6 +3265,9 @@ var FORM = (function () {
   }
   function kaydet(islem, uretimYok) {
     if (kaydediliyor) return;
+    var mv = vardiyaKaydi(secim2.hatKod, secim2.tarih, secim2.vardiya);
+    if (mv && mv.uretimYok) { sor(KILIT_M, '', [{ metin: 'Tamam', ana: true }]); return; }
+    if (mv && uretimYok) { sor(FIS_VAR_M, '', [{ metin: 'Tamam', ana: true }]); return; }
     kaydediliyor = true;
     var hat = HT.hatBul(A2, secim2.hatKod), t = taslakAl(), p = kisiBilgi() || { ekip: '', ad: kisi };
     var gi = girisNesne(t), anahtar = fisAnahtar();
@@ -3527,7 +3557,66 @@ var FORM = (function () {
     (oku(ayAnahtar(kod, yil, ay), { f: [] }).f || []).forEach(function (f) { m[f.kimlik] = f; });
     var yerel = tumFisler();
     Object.keys(yerel).forEach(function (id) { var f = yerel[id]; if (f.hatKod === kod && String(f.tarih).indexOf(on) === 0) m[id] = f; });
-    return Object.keys(m).map(function (k) { return m[k]; });
+    return silmeAyikla(Object.keys(m).map(function (k) { return m[k]; }));
+  }
+  /* Silme kaydı (sil: true): yöneticinin sildiği fiş ya da kaldırılan "üretim yapılmadı" işareti. Merkez tabloya fiş gibi
+     gider; o hat/tarih/vardiyada kendinden önce girilmiş kayıtları kapatır, kendisi hiçbir listede görünmez. */
+  function vAnahtar(f) { return f.hatKod + '|' + f.tarih + '|' + f.vardiya; }
+  function silmeAyikla(l) {
+    var s = {};
+    l.forEach(function (f) { if (f.sil) { var k = vAnahtar(f), z = String(f.girisZamani || ''); if (!s[k] || z > s[k]) s[k] = z; } });
+    return l.filter(function (f) { if (f.sil) return false; var z = s[vAnahtar(f)]; return !z || String(f.girisZamani || '') > z; });
+  }
+  // Vardiyanın geçerli kaydı (merkez + telefon, en son girilen): fiş, "üretim yapılmadı" işareti ya da null
+  function vardiyaKaydi(kod, tarih, v) {
+    var d = strTarih(tarih), son = null;
+    ayFisleri(kod, d.getFullYear(), d.getMonth() + 1).forEach(function (f) {
+      if (f.tarih === tarih && String(f.vardiya) === String(v) && (!son || String(f.girisZamani || '') > String(son.girisZamani || ''))) son = f;
+    });
+    return son;
+  }
+  var KILIT_M = 'Bu vardiya üretim yapılmadı olarak işaretlenmiş', FIS_VAR_M = 'Bu vardiyada fiş var, önce fişi sil';
+  function yonIsareti(f) { return !!(f && (f.yonetici || f.ad === 'Yönetici')); }
+  // İşareti kim kaldırır: yönetici her işareti; operatör yalnız kendi koyduğunu (yöneticinin koyduğunu kaldıramaz)
+  function isaretKaldirabilir(f, yon) { return !!f && (yon || (!yonIsareti(f) && !!kisi && (f.isaretleyen || f.ad) === kisi)); }
+  function uyKaydi(hat, tarih, v, kim, yon, sebep, toplu) {
+    var z = new Date().toISOString(), f = { kimlik: kimlikUret(), tarih: tarih, vardiya: String(v), hatKod: hat.kod, hat: hat.ad,
+      ekip: HT.vardiyaRengi(A2.rotasyon, tarih, v) || '', ad: kim, takim: '', calisan: 0, sikDurus: 0, dandoriPlan: 0, dandoriGercek: 0, planliDk: 0, denemeDk: 0,
+      satirlar: [], duruslar: [], planAdet: 0, planSaat: 0, giris: null, uretimYok: true, girisZamani: z, durum: 'Normal', islem: 'yeni', surum: SURUM,
+      giren: kim, isaretleyen: kim, isaretlemeZamani: z };
+    if (toplu) { f.toplu = true; f.sebep = sebep || ''; }
+    if (yon) f.yonetici = true;
+    return f;
+  }
+  function silmeKaydi(hat, eski, kim, yon) {
+    var f = { kimlik: kimlikUret(), tarih: eski.tarih, vardiya: String(eski.vardiya), hatKod: hat.kod, hat: hat.ad, ekip: '', ad: kim, giren: kim, takim: '',
+      calisan: 0, sikDurus: 0, dandoriPlan: 0, dandoriGercek: 0, planliDk: 0, denemeDk: 0, satirlar: [], duruslar: [], planAdet: 0, planSaat: 0, giris: null,
+      uretimYok: true, sil: true, silinen: eski.kimlik, girisZamani: new Date().toISOString(), durum: 'Silme', islem: 'sil', surum: SURUM };
+    if (yon) f.yonetici = true;
+    return f;
+  }
+  // Kayıtları telefona yazıp gönderim kuyruğuna koyar (tek işlem); aynı vardiyanın eski kaydı telefondan çıkarılır
+  function kayitlarYaz(yeni) {
+    if (!yeni.length) return true;
+    var ks = {}; yeni.forEach(function (f) { ks[vAnahtar(f)] = 1; });
+    var benimY = benim.filter(function (f) { return !ks[vAnahtar(f)]; }).concat(yeni).slice(-400);
+    var kuyrukY = kuyruk2.concat(yeni.map(function (f) { return { anahtar: ANAHTAR, islem: 'fis2', fis: f }; }));
+    if (!hepsiniYaz([['benim', benimY], ['kuyruk2', kuyrukY]])) { sor('Kaydedilemedi', 'Telefona yazılamadı, hiçbir şey kaydedilmedi.', [{ metin: 'Tamam', ana: true }]); return false; }
+    benim = benimY; kuyruk2 = kuyrukY;
+    if (taslak && ks[taslak.k]) { taslak.kayitli = false; taslak.uretimYok = false; yaz('taslak', taslak); }
+    gonHata = false; gonder2(true);
+    return true;
+  }
+  // Vardiyanın kaydını siler (yönetici: fiş ya da işaret; operatör: kendi işareti)
+  function kayitSil(hat, f, yon) { return kayitlarYaz([silmeKaydi(hat, f, yon ? 'Yönetici' : kisi, yon)]); }
+  // Seçili ayın verisi bir dakikadan eskiyse merkezden yeniden alınır (başka telefonun işareti/silmesi görünsün)
+  var tazeCekiliyor = {};
+  function tazeCek(kod, tarih, cb) {
+    if (!SUNUCU2 || !navigator.onLine) return;
+    var d = strTarih(tarih), y = d.getFullYear(), a = d.getMonth() + 1, k = ayAnahtar(kod, y, a), c = oku(k, null);
+    if ((c && Date.now() - c.z < 60000) || tazeCekiliyor[k]) return;
+    tazeCekiliyor[k] = 1;
+    veriCek(kod, y, a, y, a, function (h) { tazeCekiliyor[k] = 0; if (!h && cb) cb(); });
   }
   function veriDurumu(kod, yil, ay) {
     var c = oku(ayAnahtar(kod, yil, ay), null);
@@ -3640,6 +3729,7 @@ var FORM = (function () {
     });
     v.appendChild(liste);
     var hat = HT.hatBul(A2, ySec.hatKod);
+    if (hat) gunBolum(v, hat, yonYeniden);
     if (hat) {
       v.appendChild(el('div', { sinif: 'blok-bas', metin: 'Formlar · ' + hat.ad }));
       var fl = el('div', { sinif: 'yon-formlar' });
@@ -3659,6 +3749,42 @@ var FORM = (function () {
       var k = h.kod + '|' + ySec.yil + '|' + ySec.ay; if (yonCekilen[k]) return; yonCekilen[k] = 1;
       veriCek(h.kod, ySec.yil, ySec.ay, ySec.yil, ySec.ay, function (hata) { if (!hata && gorunum === 'yon' && ySekme === 'ana') yonCiz(); });
     });
+  }
+  /* GÜN (yönetici): seçili hattın bir günündeki vardiyalar. Kayıt seçilip Sil: fiş ya da "üretim yapılmadı" işareti silinir
+     (merkez tabloda geçersiz olur). Günü kapat: o günün açık vardiyaları işaretlenir; Günü aç: işaretler kaldırılır. */
+  var yGun = null, yGunSec = null;
+  function gunBolum(v, hat, yeniden) {
+    var t = yGun || tarihStr(new Date());
+    var tk = el('input', { sinif: 'tarih', type: 'date', value: t });
+    tk.addEventListener('change', function () { if (tk.value) { yGun = tk.value; yGunSec = null; yeniden(); } });
+    var acik = acikVardiyalar(hat, t), liste = el('div', { sinif: 'gun-liste' });
+    ['1', '2', '3'].forEach(function (vv) {
+      var f = vardiyaKaydi(hat.kod, t, vv);
+      if (acik.indexOf(vv) < 0 && !f) return;
+      var deger = !f ? '—' : f.uretimYok ? 'Üretim yapılmadı · ' + (f.isaretleyen || f.ad || '') : 'Fiş · ' + (f.giren || f.ad || '');
+      liste.appendChild(el('button', { type: 'button', sinif: 'gun-satir' + (f && yGunSec === vv ? ' secili' : '') + (f ? '' : ' bos'),
+        onclick: function () { if (!f) return; yGunSec = yGunSec === vv ? null : vv; yeniden(); } }, [el('b', { metin: vv + '. vardiya' }), el('span', { metin: deger })]));
+    });
+    var secF = yGunSec ? vardiyaKaydi(hat.kod, t, yGunSec) : null;
+    var silB = el('button', { type: 'button', sinif: 'btn btn-temizle', metin: 'Sil', onclick: function () { if (secF && kayitSil(hat, secF, true)) { yGunSec = null; yeniden(); } } });
+    silB.disabled = !secF;
+    v.appendChild(el('div', { sinif: 'blok-bas', metin: 'Gün · ' + hat.ad }));
+    v.appendChild(el('div', { sinif: 'kart-blok gun-kap' }, [tk, liste, el('div', { sinif: 'gun-dugmeler' }, [silB,
+      el('button', { type: 'button', sinif: 'btn btn-temizle', metin: 'Günü aç', onclick: function () { gunAc(hat, t, yeniden); } }),
+      el('button', { type: 'button', sinif: 'btn btn-hesapla', metin: 'Günü kapat', onclick: function () { gunKapat(hat, t, yeniden); } })])]));
+    tazeCek(hat.kod, t, function () { if (gorunum === 'yon' && ySekme === 'ana') yeniden(); });
+  }
+  // Fişi olan vardiya varsa gün kapatılmaz (önce fiş silinir); Stellantis'te kapalı 1. vardiya işaretlenmez
+  function gunKapat(hat, t, yeniden) {
+    var acik = acikVardiyalar(hat, t), kay = acik.map(function (vv) { return vardiyaKaydi(hat.kod, t, vv); });
+    if (kay.some(function (f) { return f && !f.uretimYok; })) { sor(FIS_VAR_M, '', [{ metin: 'Tamam', ana: true }]); return; }
+    var yeni = acik.filter(function (vv, i) { return !kay[i]; }).map(function (vv) { return uyKaydi(hat, t, vv, 'Yönetici', true, '', true); });
+    if (kayitlarYaz(yeni)) yeniden();
+  }
+  function gunAc(hat, t, yeniden) {
+    var sil = ['1', '2', '3'].map(function (vv) { return vardiyaKaydi(hat.kod, t, vv); })
+      .filter(function (f) { return f && f.uretimYok; }).map(function (f) { return silmeKaydi(hat, f, 'Yönetici', true); });
+    if (kayitlarYaz(sil)) yeniden();
   }
   /* E-TABLO: üç hat alt alta; 31 gün x 3 vardiya sütunu; gün başlığında vardiyanın ekip rengi şeridi; sol sütunlar sabit; iki parmakla büyütülür */
   function eTablo(v) {

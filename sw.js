@@ -1,5 +1,5 @@
 // Fiş Hesaplama — service worker (1.8). Önbellek adı her yayında değişir; eski önbellekler silinir.
-var ONBELLEK = 'fis-v1.8-202612182054';
+var ONBELLEK = 'fis-v1.8-202612182123';
 var DOSYALAR = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(ONBELLEK).then(function (c) { return c.addAll(DOSYALAR.map(function (u) { return new Request(u, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); }));
